@@ -1,52 +1,18 @@
-name: Build Elfo SW Android APK
-
-on:
-  push:
-    branches: [main, master]
-  workflow_dispatch:
-
-jobs:
-  build-apk:
-    name: Build Elfo SW APK (Edition Elfo SW v1.0)
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Inspect & prepare project
+      - name: Build Debug APK (with clear error summary)
         run: |
           set -e
-          ls -la
-          if [ ! -f "app/build.gradle.kts" ]; then
-            ZIP_FILE=$(find . -maxdepth 1 -name "Elfo_SW_Android_APK.zip" | head -n 1)
-            [ -z "$ZIP_FILE" ] && ZIP_FILE=$(find . -maxdepth 1 -name "*.zip" | head -n 1)
-            test -n "$ZIP_FILE"
-            unzip -o "$ZIP_FILE" -d _apk_src
-            PROJ_DIR=$(find _apk_src -path "*/app/build.gradle.kts" -exec dirname {} \; | xargs dirname | head -n 1)
-            test -n "$PROJ_DIR"
-            cp -rn "$PROJ_DIR"/. .
+          rm -f local.properties
+          export ANDROID_SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          GRADLE_CMD="gradle"
+          [ -x "./gradlew" ] && GRADLE_CMD="./gradlew"
+          set +e
+          $GRADLE_CMD assembleDebug --no-daemon --console=plain > build.log 2>&1
+          EXIT_CODE=$?
+          set -e
+          if [ $EXIT_CODE -ne 0 ]; then
+            echo "=== ROOT CAUSE ==="
+            grep -nE "FAILURE:|Caused by:|> Task |error:|Could not|SDK location|Plugin .* was not found" build.log | head -n 35
+            echo "=== TAIL ==="
+            tail -n 30 build.log
+            exit $EXIT_CODE
           fi
-          ls -la app app/src/main/assets
-
-      - name: Setup JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Install Gradle 8.7
-        run: |
-          set -e
-          curl -fsSL https://services.gradle.org/distributions/gradle-8.7-bin.zip -o gradle.zip
-          unzip -q gradle.zip -d /opt/gradle
-          echo "/opt/gradle/gradle-8.7/bin" >> "$GITHUB_PATH"
-          /opt/gradle/gradle-8.7/bin/gradle -v
-
-      - name: Build Debug APK
-        run: /opt/gradle/gradle-8.7/bin/gradle assembleDebug --no-daemon --stacktrace
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: Elfo-SW-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
