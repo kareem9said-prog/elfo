@@ -1,18 +1,58 @@
-      - name: Build Debug APK (with clear error summary)
+name: Build Elfo SW Android APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    name: Build Elfo SW APK (Edition Elfo SW v1.0)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare Android project (auto-unzip if needed)
         run: |
           set -e
-          rm -f local.properties
-          export ANDROID_SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          GRADLE_CMD="gradle"
-          [ -x "./gradlew" ] && GRADLE_CMD="./gradlew"
-          set +e
-          $GRADLE_CMD assembleDebug --no-daemon --console=plain > build.log 2>&1
-          EXIT_CODE=$?
-          set -e
-          if [ $EXIT_CODE -ne 0 ]; then
-            echo "=== ROOT CAUSE ==="
-            grep -nE "FAILURE:|Caused by:|> Task |error:|Could not|SDK location|Plugin .* was not found" build.log | head -n 35
-            echo "=== TAIL ==="
-            tail -n 30 build.log
-            exit $EXIT_CODE
+          if [ ! -f "app/build.gradle.kts" ]; then
+            ZIP_FILE=$(find . -maxdepth 1 -name "*APK*.zip" -o -name "*Android*.zip" | head -n 1)
+            if [ -z "$ZIP_FILE" ]; then
+              ZIP_FILE=$(find . -maxdepth 1 -name "*.zip" | head -n 1)
+            fi
+            if [ -n "$ZIP_FILE" ]; then
+              echo "Extracting $ZIP_FILE..."
+              unzip -o "$ZIP_FILE" -d _apk_src
+              PROJ_DIR=$(find _apk_src -name "build.gradle.kts" -path "*/app/*" -exec dirname {} \; | xargs dirname | head -n 1)
+              cp -r "$PROJ_DIR"/* .
+            fi
           fi
+          ls -la app/src/main/assets
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: "8.7"
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Copy & rename APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Elfo_SW-v1.0.apk
+
+      - name: Upload Elfo SW APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Elfo-SW-APK
+          path: dist/Elfo_SW-v1.0.apk
