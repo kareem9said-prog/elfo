@@ -1,0 +1,60 @@
+name: Build Elfo SW Android APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    name: Build Elfo SW APK (v1.0)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract Elfo_SW_Android_v2.zip cleanly
+        run: |
+          set -e
+          rm -rf _android_build
+          mkdir -p _android_build
+          ZIP_FILE="Elfo_SW_Android_v2.zip"
+          if [ ! -f "$ZIP_FILE" ]; then
+            ZIP_FILE=$(find . -maxdepth 1 -name "*Android*.zip" | head -n 1)
+          fi
+          echo "Using archive: $ZIP_FILE"
+          unzip -o "$ZIP_FILE" -d _tmp_extract
+          PROJ_DIR=$(find _tmp_extract -path "*/app/build.gradle.kts" -exec dirname {} \; | xargs dirname | head -n 1)
+          cp -r "$PROJ_DIR"/. _android_build/
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
+          echo "sdk.dir=$SDK_DIR" > _android_build/local.properties
+          ls -la _android_build
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Gradle 8.7 (without cache)
+        run: |
+          set -e
+          curl -fsSL https://services.gradle.org/distributions/gradle-8.7-bin.zip -o gradle.zip
+          unzip -q gradle.zip -d /opt/gradle
+          echo "/opt/gradle/gradle-8.7/bin" >> "$GITHUB_PATH"
+
+      - name: Build Debug APK
+        working-directory: _android_build
+        run: /opt/gradle/gradle-8.7/bin/gradle assembleDebug --no-daemon
+
+      - name: Prepare APK for download
+        run: |
+          set -e
+          mkdir -p dist
+          cp _android_build/app/build/outputs/apk/debug/app-debug.apk dist/Elfo_SW_v1.0.apk
+
+      - name: Upload Elfo SW APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Elfo-SW-APK
+          path: dist/Elfo_SW_v1.0.apk
